@@ -41,6 +41,7 @@ ol.st li{margin-bottom:10px}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .empty{text-align:center;color:var(--mut);padding:48px 16px}
 .star{background:none;border:0;font-size:24px;padding:4px;flex:none}
+.top .row button{padding:10px 12px}
 .thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
 .hero{width:100%;max-height:260px;object-fit:cover;border-radius:16px;margin-bottom:12px;display:block}
 .stp{display:flex;align-items:center;gap:12px;margin:14px 0 0}
@@ -155,6 +156,70 @@ function setF(i){S.f=chipsC()[i];render()}
 function togT(i){var t=allTags()[i],k=S.tg.indexOf(t);if(k>-1)S.tg.splice(k,1);else S.tg.push(t);render()}
 function addTg(i){var e=document.getElementById('tg'),t=allTags()[i],l=parseTags(e.value);if(l.indexOf(t)<0)l.push(t);e.value=l.join(', ')}
 function catVal(){var v=document.getElementById('c').value;if(v==='__new')v=document.getElementById('nc').value.trim()||'Sonstiges';return v}
+function impView(){
+  return '<div class="top"><button onclick="go(\'list\')">‹ Zurück</button></div><h1>Rezept importieren</h1>'
+  +'<label>Link zur Rezeptseite</label><input id="iu" type="url" placeholder="https://…" autocapitalize="none">'
+  +'<button class="p" style="width:100%" onclick="doUrl()">Rezept laden</button>'
+  +'<h2>Oder Text einfügen</h2><p class="meta">Kopiere den Rezepttext der Seite (mit „Zutaten“ und „Zubereitung“) hier hinein.</p>'
+  +'<textarea id="it" placeholder="Rezepttext oder Seitenquelltext"></textarea>'
+  +'<button style="width:100%" onclick="doTxt()">Aus Text erstellen</button>'
+  +'<p class="meta" id="im">'+esc(S.msg)+'</p>';
+}
+function msg(t){S.msg=t;var e=document.getElementById('im');if(e)e.textContent=t}
+function useR(d){S.dr=Object.assign({title:'',cat:CATS[0],serv:'',time:'',ing:'',steps:'',note:'',tags:[]},d);go('edit')}
+async function doUrl(){
+  var u=document.getElementById('iu').value.trim();
+  if(!/^https?:\/\//i.test(u)){msg('Bitte einen vollständigen Link mit https:// eingeben.');return}
+  msg('Lade …');
+  try{
+    var r=await fetch((CFG.proxy||'https://api.allorigins.win/raw?url=')+encodeURIComponent(u));
+    if(!r.ok)throw 0;
+    var d=fromHtml(await r.text());
+    if(!d){msg('Auf der Seite habe ich kein Rezept gefunden. Kopiere den Rezepttext und füge ihn unten ein.');return}
+    d.note='Quelle: '+u;useR(d);
+  }catch(e){msg('Die Seite konnte nicht geladen werden. Kopiere den Rezepttext und füge ihn unten ein.')}
+}
+function doTxt(){
+  var t=document.getElementById('it').value;
+  if(!t.trim()){msg('Bitte zuerst Text einfügen.');return}
+  var d=/<script|<html|<body/i.test(t)?fromHtml(t):parseText(t);
+  if(!d){msg('Kein Rezept gefunden.');return}
+  useR(d);
+}
+function dec(t){var e=document.createElement('textarea');e.innerHTML=String(t).replace(/<[^>]*>/g,' ');return e.value.replace(/\s+/g,' ').trim()}
+function dur(d){var m=String(d).match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/i);if(!m)return '';var o=[];if(m[1])o.push(m[1]+' Tg.');if(m[2])o.push(m[2]+' Std.');if(m[3])o.push(m[3]+' Min.');return o.join(' ')}
+function findR(o){
+  if(!o)return null;
+  if(Array.isArray(o)){for(var i=0;i<o.length;i++){var r=findR(o[i]);if(r)return r}return null}
+  if([].concat(o['@type']||[]).indexOf('Recipe')>-1)return o;
+  return o['@graph']?findR(o['@graph']):null;
+}
+function flat(x){
+  if(!x)return [];
+  if(typeof x==='string')return x.split(/\n+/).filter(function(l){return l.trim()});
+  if(Array.isArray(x))return x.reduce(function(a,i){return a.concat(flat(i))},[]);
+  return x.itemListElement?flat(x.itemListElement):flat(x.text||x.name||'');
+}
+function fromHtml(h){
+  var re=/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/gi,m,r=null;
+  while(!r&&(m=re.exec(h))){try{r=findR(JSON.parse(m[1].trim()))}catch(e){}}
+  if(!r)return null;
+  var y=[].concat(r.recipeYield||[]).join(' ').match(/\d+/),kw=r.keywords;
+  kw=Array.isArray(kw)?kw.join(','):String(kw||'');
+  return {title:dec(r.name||''),serv:y?y[0]:'',time:dur(r.totalTime||r.cookTime||''),
+    ing:[].concat(r.recipeIngredient||[]).map(dec).join('\n'),steps:flat(r.recipeInstructions).map(dec).join('\n'),tags:parseTags(dec(kw)).slice(0,6)};
+}
+function parseText(t){
+  var L=t.split('\n').map(function(l){return l.trim()}).filter(Boolean),zi=-1,si=-1;
+  L.forEach(function(l,i){if(zi<0&&/^zutaten/i.test(l))zi=i;else if(si<0&&/^(zubereitung|anleitung|zubereitungsschritte)/i.test(l))si=i});
+  var ing='',st='';
+  if(zi<0&&si<0)st=L.slice(1).join('\n');
+  else{
+    if(zi>-1)ing=L.slice(zi+1,si>zi?si:undefined).join('\n');
+    if(si>-1)st=L.slice(si+1,zi>si?zi:undefined).join('\n');
+  }
+  return {title:L[0]||'',ing:ing,steps:st};
+}
 function go(v,id){S.v=v;S.id=id||null;S.del=false;S.msg='';S.sv=0;render();window.scrollTo(0,0)}
 function lines(t){return t.split('\n').map(function(l){return l.trim()}).filter(Boolean)}
 
@@ -164,6 +229,7 @@ function render(){
   else if(S.v==='detail')h=detail();
   else if(S.v==='edit')h=edit();
   else if(S.v==='login')h=login();
+  else if(S.v==='imp')h=impView();
   else if(S.v==='shop')h=shop();
   else h=backup();
   a.innerHTML=(S.err?'<div class="bn">Speichern fehlgeschlagen, der Speicher ist wohl voll. Lösche Rezepte oder nimm kleinere Fotos.</div>':'')+h;
@@ -179,7 +245,7 @@ function list(){
     return !q||(x.title+' '+x.ing+' '+(x.tags||[]).join(' ')).toLowerCase().indexOf(q)>-1;
   }).sort(function(a,b){return a.title.localeCompare(b.title,'de')});
   var n=S.shop.filter(function(s){return !s.d}).length;
-  var h='<div class="top"><h1>🍳 Rezepte</h1><div class="row" style="flex:none;gap:6px"><button onclick="go(\'shop\')">🛒'+(n?' '+n:'')+'</button><button onclick="go(\'backup\')">Backup</button></div></div>';
+  var h='<div class="top"><h1>🍳 Rezepte</h1><div class="row" style="flex:none;gap:6px"><button onclick="go(\'shop\')">🛒'+(n?' '+n:'')+'</button><button onclick="go(\'imp\')">Import</button><button onclick="go(\'backup\')">Backup</button></div></div>';
   h+='<input id="q" type="search" placeholder="Suchen (Titel, Zutat oder Tag)" value="'+esc(S.q)+'" oninput="S.q=this.value;keep()">';
   h+='<div class="chips">'+chipsC().map(function(c,i){return '<button class="chip'+(S.f===c?' on':'')+'" onclick="setF('+i+')">'+esc(c)+'</button>'}).join('')+'</div>';
   var ts=allTags();
@@ -209,7 +275,7 @@ function detail(){
 function fav(id){var x=get(id);x.fav=!x.fav;x.u=Date.now();save();render()}
 function rm(id){S.r=S.r.filter(function(x){return x.id!==id});M.tomb.push({id:id,u:Date.now()});saveM();save();go('list')}
 function edit(){
-  var x=get(S.id)||{title:'',cat:CATS[0],serv:'',time:'',ing:'',steps:'',note:''};
+  var x=get(S.id)||S.dr||{title:'',cat:CATS[0],serv:'',time:'',ing:'',steps:'',note:''};S.dr=null;
   S.tmp=x.img||'';
   return '<div class="top"><button onclick="go('+(S.id?'\'detail\',\''+S.id+'\'':'\'list\'')+')">Abbrechen</button><button class="p" onclick="commit()">Speichern</button></div>'
   +'<h1>'+(S.id?'Rezept bearbeiten':'Neues Rezept')+'</h1>'
