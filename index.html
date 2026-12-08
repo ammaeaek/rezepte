@@ -171,18 +171,23 @@ async function doUrl(){
   var u=document.getElementById('iu').value.trim();
   if(!/^https?:\/\//i.test(u)){msg('Bitte einen vollständigen Link mit https:// eingeben.');return}
   msg('Lade …');
-  try{
-    var r=await fetch((CFG.proxy||'https://api.allorigins.win/raw?url=')+encodeURIComponent(u));
-    if(!r.ok)throw 0;
-    var d=fromHtml(await r.text());
-    if(!d){msg('Auf der Seite habe ich kein Rezept gefunden. Kopiere den Rezepttext und füge ihn unten ein.');return}
-    d.note='Quelle: '+u;useR(d);
-  }catch(e){msg('Die Seite konnte nicht geladen werden. Kopiere den Rezepttext und füge ihn unten ein.')}
+  var P=[CFG.proxy,'https://api.allorigins.win/raw?url=','https://corsproxy.io/?url=','https://api.codetabs.com/v1/proxy?quest='].filter(Boolean),h='';
+  for(var i=0;i<P.length&&!h;i++){
+    try{
+      var sg=window.AbortSignal&&AbortSignal.timeout?{signal:AbortSignal.timeout(12000)}:{};
+      var r=await fetch(P[i]+encodeURIComponent(u),sg);
+      if(r.ok){var tx=await r.text();if(tx.length>500)h=tx}
+    }catch(e){}
+  }
+  if(!h){msg('Die Seite konnte nicht geladen werden. Kopiere den Rezepttext und füge ihn unten ein.');return}
+  var d=fromPage(h);
+  if(!d){msg('Auf der Seite habe ich kein Rezept gefunden. Kopiere den Rezepttext und füge ihn unten ein.');return}
+  d.note='Quelle: '+u;useR(d);
 }
 function doTxt(){
   var t=document.getElementById('it').value;
   if(!t.trim()){msg('Bitte zuerst Text einfügen.');return}
-  var d=/<script|<html|<body/i.test(t)?fromHtml(t):parseText(t);
+  var d=/<script|<html|<body/i.test(t)?fromPage(t):parseText(t);
   if(!d){msg('Kein Rezept gefunden.');return}
   useR(d);
 }
@@ -209,16 +214,46 @@ function fromHtml(h){
   return {title:dec(r.name||''),serv:y?y[0]:'',time:dur(r.totalTime||r.cookTime||''),
     ing:[].concat(r.recipeIngredient||[]).map(dec).join('\n'),steps:flat(r.recipeInstructions).map(dec).join('\n'),tags:parseTags(dec(kw)).slice(0,6)};
 }
-function parseText(t){
-  var L=t.split('\n').map(function(l){return l.trim()}).filter(Boolean),zi=-1,si=-1;
-  L.forEach(function(l,i){if(zi<0&&/^zutaten/i.test(l))zi=i;else if(si<0&&/^(zubereitung|anleitung|zubereitungsschritte)/i.test(l))si=i});
-  var ing='',st='';
-  if(zi<0&&si<0)st=L.slice(1).join('\n');
-  else{
-    if(zi>-1)ing=L.slice(zi+1,si>zi?si:undefined).join('\n');
-    if(si>-1)st=L.slice(si+1,zi>si?zi:undefined).join('\n');
-  }
-  return {title:L[0]||'',ing:ing,steps:st};
+function htmlToText(h){
+  h=h.replace(/<(script|style|noscript|svg|nav|footer)[\s\S]*?<\/\1>/gi,'').replace(/<\/(td|th)>/gi,' ').replace(/<\/(p|div|li|tr|h\d|section|article|ul|ol|table)>|<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,' ');
+  var e=document.createElement('textarea');e.innerHTML=h;return e.value;
+}
+function fromPage(h){
+  var d=fromHtml(h);if(d)return d;
+  var m=h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i),x=parseText(htmlToText(h),m?dec(m[1]):'');
+  return (x.ing||x.steps)?x:null;
+}
+function mergeIng(L){
+  var U=/^(g|kg|mg|ml|l|dl|cl|el|tl|stk\.?|stück|prise|pkg\.?|bund|dose|becher|zehe|zehen|scheibe|scheiben|msp\.?|tasse|tassen)$/i,o=[],b='',st=0;
+  L.forEach(function(l){
+    if(!st&&/^[\d.,\/½¼¾\s-]+$/.test(l)){b=l;st=1}
+    else if(st===1&&U.test(l)){b+=' '+l;st=2}
+    else if(st){o.push(b+' '+l);b='';st=0}
+    else o.push(l);
+  });
+  if(b)o.push(b);
+  return o;
+}
+function cleanSteps(L){
+  var mk=/^(schritt\s*)?\d+\s*[.):]?$/i,pre=/^(schritt\s*\d+\s*[.:)]?|\d+\s*[.):])\s+/i,bl=[],cur=null,mode=L.some(function(l){return mk.test(l)});
+  L.forEach(function(l){
+    if(mk.test(l)){cur=[];bl.push(cur);return}
+    var t=l.replace(pre,'');
+    if(!mode||pre.test(l)||!cur){cur=[t];bl.push(cur)}else cur.push(t);
+  });
+  return bl.map(function(b){
+    while(b.length>1&&/^\d/.test(b[0])&&!/[.!?]$/.test(b[0]))b.shift();
+    return b.join(' ');
+  }).filter(Boolean);
+}
+function parseText(t,ttl){
+  var L=t.split('\n').map(function(l){return l.replace(/\s+/g,' ').trim()}).filter(function(l){return l&&!/^[−+\-–•]$/.test(l)&&!/^portion(en|portionen)?(\s|$)/i.test(l)});
+  var STOP=/^(notiz|kochansicht|auf die einkaufsliste|weitere rezept|zeit\s*&|video|tipps?\b|n[äa]hrwert|kommentar|ähnliche|rezept drucken|bei google)/i,zi=-1,si=-1;
+  L.forEach(function(l,i){if(zi<0&&/^zutaten\b/i.test(l))zi=i;else if(si<0&&/^(zubereitung|zubereitungsschritte|anleitung)\s*:?$/i.test(l))si=i});
+  function sect(a,b){var o=[];for(var i=a+1;i<(b>a?b:L.length);i++){if(STOP.test(L[i]))break;o.push(L[i])}return o}
+  var ing=zi>-1?mergeIng(sect(zi,si)):[],st=si>-1?cleanSteps(sect(si,zi)):(zi<0?cleanSteps(L.slice(1)):[]);
+  var tm=t.match(/(\d+)\s*Min\.?\s*Gesamtzeit/i);
+  return {title:ttl||L[0]||'',ing:ing.join('\n'),steps:st.join('\n'),time:tm?tm[1]+' Min.':''};
 }
 function go(v,id){S.v=v;S.id=id||null;S.del=false;S.msg='';S.sv=0;render();window.scrollTo(0,0)}
 function lines(t){return t.split('\n').map(function(l){return l.trim()}).filter(Boolean)}
