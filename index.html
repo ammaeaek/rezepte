@@ -56,8 +56,8 @@ ol.st li{margin-bottom:10px}
 <div id="app"></div>
 <script src="config.js"></script>
 <script>
-var KEY='rezepte-v1', CATS=['Hauptgericht','Vorspeise','Dessert','Backen','Frühstück','Snack','Sonstiges'];
-var S={r:[],v:'list',id:null,q:'',f:'Alle',del:false,msg:'',shop:[],sv:0,tmp:'',err:false};
+var KEY='rezepte-v1', CATS=['Frühstück','Mittagessen','Abendessen','Suppen & Eintöpfe','Salate','Vorspeisen','Desserts','Kuchen & Gebäck','Beilagen'];
+var S={r:[],v:'list',id:null,q:'',f:'Alle',tg:[],del:false,msg:'',shop:[],sv:0,tmp:'',err:false};
 try{var raw=localStorage.getItem(KEY);if(raw)S.r=JSON.parse(raw)||[]}catch(e){}
 try{var rs=localStorage.getItem('einkauf-v1');if(rs)S.shop=JSON.parse(rs)||[]}catch(e){}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S.r));S.err=false}catch(e){S.err=true}if(!inSync)later()}
@@ -147,6 +147,14 @@ async function doLogin(){
 }
 function logout(){M.auth=null;saveM();S.msg='';go('login')}
 function syncUI(){return on()?'<p class="meta">'+esc(S.sync||'Noch nicht synchronisiert.')+'</p><div class="row"><button onclick="sync()">Jetzt synchronisieren</button><button onclick="logout()">Abmelden</button></div>':''}
+function allCats(){var c=[];S.r.forEach(function(x){if(x.cat&&CATS.indexOf(x.cat)<0&&c.indexOf(x.cat)<0)c.push(x.cat)});c.sort(function(a,b){return a.localeCompare(b,'de')});return CATS.concat(c)}
+function chipsC(){return ['Alle','Favoriten'].concat(allCats())}
+function allTags(){var o=[];S.r.forEach(function(x){(x.tags||[]).forEach(function(t){if(o.indexOf(t)<0)o.push(t)})});return o.sort(function(a,b){return a.localeCompare(b,'de')})}
+function parseTags(v){var o=[];v.split(/[,;]/).forEach(function(t){t=t.replace(/^#/,'').trim().toLowerCase();if(t&&o.indexOf(t)<0)o.push(t)});return o}
+function setF(i){S.f=chipsC()[i];render()}
+function togT(i){var t=allTags()[i],k=S.tg.indexOf(t);if(k>-1)S.tg.splice(k,1);else S.tg.push(t);render()}
+function addTg(i){var e=document.getElementById('tg'),t=allTags()[i],l=parseTags(e.value);if(l.indexOf(t)<0)l.push(t);e.value=l.join(', ')}
+function catVal(){var v=document.getElementById('c').value;if(v==='__new')v=document.getElementById('nc').value.trim()||'Sonstiges';return v}
 function go(v,id){S.v=v;S.id=id||null;S.del=false;S.msg='';S.sv=0;render();window.scrollTo(0,0)}
 function lines(t){return t.split('\n').map(function(l){return l.trim()}).filter(Boolean)}
 
@@ -162,15 +170,20 @@ function render(){
 }
 function list(){
   var q=S.q.toLowerCase();
+  if(chipsC().indexOf(S.f)<0)S.f='Alle';
+  S.tg=S.tg.filter(function(t){return allTags().indexOf(t)>-1});
   var items=S.r.filter(function(x){
     if(S.f==='Favoriten'&&!x.fav)return false;
     if(S.f!=='Alle'&&S.f!=='Favoriten'&&x.cat!==S.f)return false;
-    return !q||(x.title+' '+x.ing).toLowerCase().indexOf(q)>-1;
+    if(!S.tg.every(function(t){return (x.tags||[]).indexOf(t)>-1}))return false;
+    return !q||(x.title+' '+x.ing+' '+(x.tags||[]).join(' ')).toLowerCase().indexOf(q)>-1;
   }).sort(function(a,b){return a.title.localeCompare(b.title,'de')});
   var n=S.shop.filter(function(s){return !s.d}).length;
   var h='<div class="top"><h1>🍳 Rezepte</h1><div class="row" style="flex:none;gap:6px"><button onclick="go(\'shop\')">🛒'+(n?' '+n:'')+'</button><button onclick="go(\'backup\')">Backup</button></div></div>';
-  h+='<input id="q" type="search" placeholder="Suchen (Titel oder Zutat)" value="'+esc(S.q)+'" oninput="S.q=this.value;keep()">';
-  h+='<div class="chips">'+['Alle','Favoriten'].concat(CATS).map(function(c){return '<button class="chip'+(S.f===c?' on':'')+'" onclick="S.f=\''+c+'\';render()">'+c+'</button>'}).join('')+'</div>';
+  h+='<input id="q" type="search" placeholder="Suchen (Titel, Zutat oder Tag)" value="'+esc(S.q)+'" oninput="S.q=this.value;keep()">';
+  h+='<div class="chips">'+chipsC().map(function(c,i){return '<button class="chip'+(S.f===c?' on':'')+'" onclick="setF('+i+')">'+esc(c)+'</button>'}).join('')+'</div>';
+  var ts=allTags();
+  if(ts.length)h+='<div class="chips">'+ts.map(function(t,i){return '<button class="chip'+(S.tg.indexOf(t)>-1?' on':'')+'" onclick="togT('+i+')">#'+esc(t)+'</button>'}).join('')+'</div>';
   if(!items.length)h+='<div class="empty">'+(S.r.length?'Nichts gefunden.':'Noch keine Rezepte.<br>Tippe auf + und leg dein erstes an.')+'</div>';
   items.forEach(function(x){
     h+='<div class="card" onclick="go(\'detail\',\''+x.id+'\')">'+(x.img?'<img class="thumb" src="'+x.img+'">':'')+'<div style="flex:1"><b>'+esc(x.title)+'</b><span class="meta">'+esc(x.cat)+(x.time?' · '+esc(x.time):'')+(x.serv?' · '+esc(x.serv)+' Port.':'')+'</span></div>'+(x.fav?'<span>★</span>':'')+'</div>';
@@ -184,6 +197,7 @@ function detail(){
   var base=parseFloat(x.serv)||0,cur=S.sv||base,f=base?cur/base:1;
   if(x.img)h+='<img class="hero" src="'+x.img+'">';
   h+='<h1>'+esc(x.title)+'</h1><div class="meta">'+esc(x.cat)+(x.time?' · '+esc(x.time):'')+'</div>';
+  if((x.tags||[]).length)h+='<div class="meta" style="margin-top:6px">'+x.tags.map(function(t){return '#'+esc(t)}).join('  ')+'</div>';
   if(base)h+='<div class="stp"><button onclick="bump(-1)">−</button><span><b>'+cur+'</b> Portionen</span><button onclick="bump(1)">+</button></div>';
   h+='<h2>Zutaten</h2><ul class="ing">'+lines(x.ing).map(function(l){return '<li>'+esc(sc(l,f))+'</li>'}).join('')+'</ul>';
   h+='<button style="margin-top:12px;width:100%" onclick="addShop('+f+')">🛒 Zur Einkaufsliste</button>';
@@ -200,16 +214,16 @@ function edit(){
   return '<div class="top"><button onclick="go('+(S.id?'\'detail\',\''+S.id+'\'':'\'list\'')+')">Abbrechen</button><button class="p" onclick="commit()">Speichern</button></div>'
   +'<h1>'+(S.id?'Rezept bearbeiten':'Neues Rezept')+'</h1>'
   +'<label>Foto</label><div id="pv">'+pv()+'</div><input type="file" accept="image/*" onchange="pick(this)">'+'<label>Titel</label><input id="t" value="'+esc(x.title)+'" placeholder="z. B. Spaghetti Carbonara">'
-  +'<label>Kategorie</label><select id="c">'+CATS.map(function(c){return '<option'+(c===x.cat?' selected':'')+'>'+c+'</option>'}).join('')+'</select>'
+  +'<label>Kategorie</label><select id="c" onchange="document.getElementById(\'nc\').style.display=this.value===\'__new\'?\'block\':\'none\'">'+allCats().map(function(c){return '<option value="'+esc(c)+'"'+(c===x.cat?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'<option value="__new">＋ Neue Kategorie …</option></select><input id="nc" placeholder="Name der neuen Kategorie" style="display:none">'
   +'<div class="row"><div><label>Portionen</label><input id="s" inputmode="numeric" value="'+esc(x.serv)+'"></div><div><label>Zeit</label><input id="m" value="'+esc(x.time)+'" placeholder="30 Min."></div></div>'
-  +'<label>Zutaten (eine pro Zeile)</label><textarea id="i" placeholder="200 g Spaghetti&#10;2 Eier">'+esc(x.ing)+'</textarea>'
+  +'<label>Tags (mit Komma trennen)</label><input id="tg" value="'+esc((x.tags||[]).join(', '))+'" placeholder="z. B. vegan, schnell, Familie">'+(allTags().length?'<div class="chips">'+allTags().map(function(t,i){return '<button class="chip" onclick="addTg('+i+')">#'+esc(t)+'</button>'}).join('')+'</div>':'')+'<label>Zutaten (eine pro Zeile)</label><textarea id="i" placeholder="200 g Spaghetti&#10;2 Eier">'+esc(x.ing)+'</textarea>'
   +'<label>Zubereitung (ein Schritt pro Zeile)</label><textarea id="p">'+esc(x.steps)+'</textarea>'
   +'<label>Notizen</label><textarea id="n" style="min-height:70px">'+esc(x.note)+'</textarea>';
 }
 function commit(){
   var t=document.getElementById('t').value.trim();
   if(!t){document.getElementById('t').focus();return}
-  var d={title:t,cat:document.getElementById('c').value,serv:document.getElementById('s').value.trim(),time:document.getElementById('m').value.trim(),ing:document.getElementById('i').value,steps:document.getElementById('p').value,note:document.getElementById('n').value,img:S.tmp,u:Date.now()};
+  var d={title:t,cat:catVal(),tags:parseTags(document.getElementById('tg').value),serv:document.getElementById('s').value.trim(),time:document.getElementById('m').value.trim(),ing:document.getElementById('i').value,steps:document.getElementById('p').value,note:document.getElementById('n').value,img:S.tmp,u:Date.now()};
   var x=get(S.id);
   if(x){for(var k in d)x[k]=d[k]}else{d.id='r'+Date.now().toString(36);d.fav=false;S.r.push(d);S.id=d.id}
   save();go('detail',S.id);
@@ -268,6 +282,8 @@ function imp(){
     save();S.msg='Import fertig: '+S.r.length+' Rezepte.';render();
   }catch(e){S.msg='Das hat nicht geklappt. Ist der Text vollständig?';render()}
 }
+var MG={'Vorspeise':'Vorspeisen','Dessert':'Desserts','Backen':'Kuchen & Gebäck'};
+S.r.forEach(function(x){if(MG[x.cat]){x.cat=MG[x.cat];x.u=Date.now()}});save();
 if(on()&&!M.auth)S.v='login';
 render();
 sync();
