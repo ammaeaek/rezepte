@@ -42,6 +42,15 @@ ol.st li{margin-bottom:10px}
 .empty{text-align:center;color:var(--mut);padding:48px 16px}
 .star{background:none;border:0;font-size:24px;padding:4px;flex:none}
 .top .row button{padding:10px 12px}
+.ir{display:flex;gap:6px;margin-bottom:8px}
+.ir input{margin:0;min-width:0}
+.ia{flex:0 0 21%}.iu{flex:0 0 23%}.in{flex:1}
+.x{flex:none;padding:8px 10px;color:var(--mut)}
+.sr{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}
+.sr b{width:18px;padding-top:12px;color:var(--mut);flex:none}
+.sr textarea{margin:0;min-height:68px;flex:1;min-width:0}
+.sb{display:flex;flex-direction:column;gap:4px}
+.sb button{padding:4px 10px;font-size:14px}
 .thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
 .hero{width:100%;max-height:260px;object-fit:cover;border-radius:16px;margin-bottom:12px;display:block}
 .stp{display:flex;align-items:center;gap:12px;margin:14px 0 0}
@@ -255,6 +264,50 @@ function parseText(t,ttl){
   var tm=t.match(/(\d+)\s*Min\.?\s*Gesamtzeit/i);
   return {title:ttl||L[0]||'',ing:ing.join('\n'),steps:st.join('\n'),time:tm?tm[1]+' Min.':''};
 }
+var UN=['g','kg','ml','l','EL','TL','Stk.','Prise','Pkg.','Bund','Zehe','Dose','Scheibe','Tasse','Msp.'];
+function parseIng(line){
+  var m=line.match(/^((?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?|[½¼¾])\s*)(.*)$/);
+  if(!m)return {a:'',u:'',n:line};
+  var u=m[2].match(/^(g|kg|mg|ml|l|dl|cl|el|tl|stk\.?|stück|prisen?|pkg\.?|päckchen|bund|dosen?|becher|zehen?|scheiben?|msp\.?|tassen?|zweige?|handvoll|schuss|blätter|blatt|gläser|glas|würfel|kopf|stangen?)(?=\s|$)\s*(.*)$/i);
+  return u?{a:m[1].trim(),u:u[1],n:u[2]}:{a:m[1].trim(),u:'',n:m[2]};
+}
+function ingRows(t){var o=lines(t||'').map(parseIng);return o.length?o:[{a:'',u:'',n:''}]}
+function ingStr(){return S.ei.map(function(r){return [r.a,r.u,r.n].map(function(v){return v.trim()}).filter(Boolean).join(' ')}).filter(Boolean).join('\n')}
+function iHtml(){
+  return S.ei.map(function(r,i){
+    return '<div class="ir"><input class="ia" inputmode="decimal" placeholder="Menge" value="'+esc(r.a)+'" oninput="S.ei['+i+'].a=this.value"><input class="iu" list="ul" placeholder="Einheit" value="'+esc(r.u)+'" oninput="S.ei['+i+'].u=this.value"><input class="in" placeholder="Zutat" value="'+esc(r.n)+'" oninput="S.ei['+i+'].n=this.value" onkeydown="ik(event,'+i+')" onpaste="ip(event,'+i+')"><button class="x" onclick="rmI('+i+')">✕</button></div>';
+  }).join('')+'<datalist id="ul">'+UN.map(function(u){return '<option value="'+u+'">'}).join('')+'</datalist>';
+}
+function drawI(f){var c=document.getElementById('ei');c.innerHTML=iHtml();if(f!=null){var r=c.querySelectorAll('.ir')[f];if(r)r.querySelector('.ia').focus()}}
+function addI(){S.ei.push({a:'',u:'',n:''});drawI(S.ei.length-1)}
+function rmI(i){S.ei.splice(i,1);if(!S.ei.length)S.ei.push({a:'',u:'',n:''});drawI()}
+function ik(e,i){if(e.key==='Enter'){e.preventDefault();S.ei.splice(i+1,0,{a:'',u:'',n:''});drawI(i+1)}}
+function ip(e,i){
+  var t=(e.clipboardData||window.clipboardData).getData('text'),ls=t.split('\n').map(function(l){return l.trim()}).filter(Boolean);
+  if(ls.length<2&&(S.ei[i].n||!/^\d/.test(t.trim())))return;
+  e.preventDefault();
+  var rows=mergeIng(ls).map(parseIng),r=S.ei[i],empty=!r.a&&!r.u&&!r.n;
+  S.ei.splice.apply(S.ei,[empty?i:i+1,empty?1:0].concat(rows));
+  drawI();
+}
+function sHtml(){
+  return S.es.map(function(t,i){
+    return '<div class="sr"><b>'+(i+1)+'</b><textarea placeholder="Schritt beschreiben" oninput="S.es['+i+']=this.value" onkeydown="sk(event,'+i+')" onpaste="sp(event,'+i+')">'+esc(t)+'</textarea><div class="sb"><button onclick="mvS('+i+',-1)">↑</button><button onclick="mvS('+i+',1)">↓</button><button class="x" onclick="rmS('+i+')">✕</button></div></div>';
+  }).join('');
+}
+function drawS(f){var c=document.getElementById('es');c.innerHTML=sHtml();if(f!=null){var r=c.querySelectorAll('textarea')[f];if(r)r.focus()}}
+function addS(){S.es.push('');drawS(S.es.length-1)}
+function rmS(i){S.es.splice(i,1);if(!S.es.length)S.es.push('');drawS()}
+function mvS(i,d){var j=i+d;if(j<0||j>=S.es.length)return;var t=S.es[i];S.es[i]=S.es[j];S.es[j]=t;drawS()}
+function sk(e,i){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();S.es.splice(i+1,0,'');drawS(i+1)}}
+function sp(e,i){
+  var ls=(e.clipboardData||window.clipboardData).getData('text').split('\n').map(function(l){return l.trim()}).filter(Boolean);
+  if(ls.length<2)return;
+  e.preventDefault();
+  var st=cleanSteps(ls),empty=!S.es[i].trim();
+  S.es.splice.apply(S.es,[empty?i:i+1,empty?1:0].concat(st));
+  drawS();
+}
 function go(v,id){S.v=v;S.id=id||null;S.del=false;S.msg='';S.sv=0;render();window.scrollTo(0,0)}
 function lines(t){return t.split('\n').map(function(l){return l.trim()}).filter(Boolean)}
 
@@ -310,21 +363,20 @@ function detail(){
 function fav(id){var x=get(id);x.fav=!x.fav;x.u=Date.now();save();render()}
 function rm(id){S.r=S.r.filter(function(x){return x.id!==id});M.tomb.push({id:id,u:Date.now()});saveM();save();go('list')}
 function edit(){
-  var x=get(S.id)||S.dr||{title:'',cat:CATS[0],serv:'',time:'',ing:'',steps:'',note:''};S.dr=null;
+  var x=get(S.id)||S.dr||{title:'',cat:CATS[0],serv:'',time:'',ing:'',steps:'',note:''};S.dr=null;S.ei=ingRows(x.ing);S.es=lines(x.steps||'');if(!S.es.length)S.es=[''];
   S.tmp=x.img||'';
   return '<div class="top"><button onclick="go('+(S.id?'\'detail\',\''+S.id+'\'':'\'list\'')+')">Abbrechen</button><button class="p" onclick="commit()">Speichern</button></div>'
   +'<h1>'+(S.id?'Rezept bearbeiten':'Neues Rezept')+'</h1>'
   +'<label>Foto</label><div id="pv">'+pv()+'</div><input type="file" accept="image/*" onchange="pick(this)">'+'<label>Titel</label><input id="t" value="'+esc(x.title)+'" placeholder="z. B. Spaghetti Carbonara">'
   +'<label>Kategorie</label><select id="c" onchange="document.getElementById(\'nc\').style.display=this.value===\'__new\'?\'block\':\'none\'">'+allCats().map(function(c){return '<option value="'+esc(c)+'"'+(c===x.cat?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'<option value="__new">＋ Neue Kategorie …</option></select><input id="nc" placeholder="Name der neuen Kategorie" style="display:none">'
   +'<div class="row"><div><label>Portionen</label><input id="s" inputmode="numeric" value="'+esc(x.serv)+'"></div><div><label>Zeit</label><input id="m" value="'+esc(x.time)+'" placeholder="30 Min."></div></div>'
-  +'<label>Tags (mit Komma trennen)</label><input id="tg" value="'+esc((x.tags||[]).join(', '))+'" placeholder="z. B. vegan, schnell, Familie">'+(allTags().length?'<div class="chips">'+allTags().map(function(t,i){return '<button class="chip" onclick="addTg('+i+')">#'+esc(t)+'</button>'}).join('')+'</div>':'')+'<label>Zutaten (eine pro Zeile)</label><textarea id="i" placeholder="200 g Spaghetti&#10;2 Eier">'+esc(x.ing)+'</textarea>'
-  +'<label>Zubereitung (ein Schritt pro Zeile)</label><textarea id="p">'+esc(x.steps)+'</textarea>'
+  +'<label>Tags (mit Komma trennen)</label><input id="tg" value="'+esc((x.tags||[]).join(', '))+'" placeholder="z. B. vegan, schnell, Familie">'+(allTags().length?'<div class="chips">'+allTags().map(function(t,i){return '<button class="chip" onclick="addTg('+i+')">#'+esc(t)+'</button>'}).join('')+'</div>':'')+'<label>Zutaten</label><div id="ei">'+iHtml()+'</div><button onclick="addI()" style="width:100%;margin-bottom:14px">＋ Zutat hinzufügen</button><label>Zubereitung</label><div id="es">'+sHtml()+'</div><button onclick="addS()" style="width:100%;margin-bottom:14px">＋ Schritt hinzufügen</button>'
   +'<label>Notizen</label><textarea id="n" style="min-height:70px">'+esc(x.note)+'</textarea>';
 }
 function commit(){
   var t=document.getElementById('t').value.trim();
   if(!t){document.getElementById('t').focus();return}
-  var d={title:t,cat:catVal(),tags:parseTags(document.getElementById('tg').value),serv:document.getElementById('s').value.trim(),time:document.getElementById('m').value.trim(),ing:document.getElementById('i').value,steps:document.getElementById('p').value,note:document.getElementById('n').value,img:S.tmp,u:Date.now()};
+  var d={title:t,cat:catVal(),tags:parseTags(document.getElementById('tg').value),serv:document.getElementById('s').value.trim(),time:document.getElementById('m').value.trim(),ing:ingStr(),steps:S.es.map(function(t){return t.trim()}).filter(Boolean).join('\n'),note:document.getElementById('n').value,img:S.tmp,u:Date.now()};
   var x=get(S.id);
   if(x){for(var k in d)x[k]=d[k]}else{d.id='r'+Date.now().toString(36);d.fav=false;S.r.push(d);S.id=d.id}
   save();go('detail',S.id);
