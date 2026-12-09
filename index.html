@@ -420,7 +420,7 @@ function shop(){
   return h;
 }
 function backup(){
-  return '<div class="top"><button onclick="go(\'list\')">‹ Zurück</button></div><h1>Backup</h1>'+syncUI()
+  return '<div class="top"><button onclick="go(\'list\')">‹ Zurück</button></div><h1>Backup</h1>'+syncUI()+'<p class="meta">App-Version: Formular mit Einzelfeldern</p>'
   +'<p class="meta">Zusätzliche Sicherung von Hand: Kopiere den Text unten und speichere ihn z. B. in Notizen. Zum Wiederherstellen fügst du ihn hier ein und tippst auf „Importieren“.</p>'
   +'<textarea id="b" style="min-height:220px;font-size:13px">'+esc(JSON.stringify(S.r))+'</textarea>'
   +'<div class="row"><button class="p" onclick="cp()">Kopieren</button><button onclick="imp()">Importieren</button></div>'
