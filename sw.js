@@ -1,11 +1,25 @@
-const C='rezepte-v2',A=['./','index.html','config.js','manifest.webmanifest','icon-180.png','icon-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(A.map(u=>new Request(u,{cache:'reload'})))));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim()))});
-self.addEventListener('fetch',e=>{
-  const r=e.request;
-  if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
-  e.respondWith(fetch(r,{cache:'no-cache'}).then(res=>{
-    if(res.ok){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}
-    return res;
-  }).catch(()=>caches.match(r,{ignoreSearch:true})));
+// Cache-first Service Worker. Bei Änderungen an Dateien VERSION erhöhen.
+const VERSION = 'qr-v4';
+const FILES = [
+  './', 'index.html', 'style.css', 'app.js', 'qr.js', 'manifest.webmanifest',
+  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(
+    caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request))
+  );
 });
